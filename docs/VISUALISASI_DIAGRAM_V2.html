@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blueprint Visual Sistem v2.0 — SIM Inventory Pamungkas Collection</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f6f5f1;
+      --surface: #ffffff;
+      --border: #e3e0d7;
+      --text: #16181a;
+      --muted: #5a6065;
+      --accent: #0f3d3e;
+      --accent-soft: #e6f0ef;
+      --amber-soft: #fef3e2;
+      --amber-text: #8c4a08;
+      --emerald-soft: #e6f6ee;
+      --emerald-text: #0f5a38;
+      --crimson-soft: #fdecec;
+      --crimson-text: #991b1b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3 {
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: #14171a;
+      color: #ffffff;
+      border-bottom: 1px solid #2b3036;
+    }
+
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #8fd3ce;
+      margin-bottom: 4px;
+    }
+
+    .topbar h1 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .topbar-sub {
+      font-size: 13px;
+      color: #b4bcc2;
+      margin-top: 2px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid #394047;
+      background: #23282d;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .btn:hover { background: #30373e; }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: #1c5e60;
+    }
+
+    .btn-primary:hover { background: #145254; }
+
+    .nav-strip {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 10px 24px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+    }
+
+    .nav-pill {
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 6px;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+
+    .nav-pill:hover {
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-color: #cbe0de;
+    }
+
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 28px 24px 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+
+    .meta-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+
+    .meta-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .meta-value {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .section-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      scroll-margin-top: 120px;
+    }
+
+    .section-head {
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #fcfbf9;
+    }
+
+    .section-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      margin-right: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .section-title-wrap {
+      display: flex;
+      align-items: center;
+    }
+
+    .section-title-wrap h2 {
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .section-body {
+      padding: 22px 24px;
+    }
+
+    .section-desc {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .diagram-box {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      overflow-x: auto;
+    }
+
+    .diagram-box .mermaid {
+      display: flex;
+      justify-content: center;
+      min-width: 680px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: #f8f7f3;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .pill-full {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--emerald-soft);
+      color: var(--emerald-text);
+    }
+
+    .pill-unit {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--amber-soft);
+      color: var(--amber-text);
+    }
+
+    .pill-hidden {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--crimson-soft);
+      color: var(--crimson-text);
+    }
+
+    .formula-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+    }
+
+    .formula-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      background: #fcfbf9;
+    }
+
+    .formula-item strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 6px;
+      color: var(--accent);
+    }
+
+    .formula-item code {
+      display: block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--text);
+      background: #f1efe8;
+      padding: 8px 10px;
+      border-radius: 6px;
+    }
+
+    @media print {
+      .topbar, .nav-strip { display: none; }
+      body { background: #ffffff; }
+      main { padding: 0; gap: 18px; }
+      .section-card { break-inside: avoid; border: 1px solid #cbd5e1; }
+      .diagram-box { border: none; padding: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <span class="brand-tag">Pamungkas Collection • Spesifikasi Sistem v2.0</span>
+        <h1>Blueprint Visual & Arsitektur SIM Inventory</h1>
+        <div class="topbar-sub">Hasil Revisi Meeting Operasional (Owner, Koordinator Produksi & Tim) • Supabase + QR Hybrid + 6 Role RBAC</div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" onclick="window.print()">Cetak / Simpan PDF</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="nav-strip">
+    <div class="nav-inner">
+      <a class="nav-pill" href="#flowchart">1. Flowchart End-to-End</a>
+      <a class="nav-pill" href="#usecase">2. Use Case Diagram</a>
+      <a class="nav-pill" href="#sequence">3. Sequence Diagram</a>
+      <a class="nav-pill" href="#architecture">4. Arsitektur Sistem</a>
+      <a class="nav-pill" href="#erd">5. ERD Database</a>
+      <a class="nav-pill" href="#rbac">6. Matriks 6 Role RBAC</a>
+      <a class="nav-pill" href="#valuasi">7. Rumus Valuasi & HPP</a>
+    </div>
+  </nav>
+
+  <main>
+    <section class="meta-grid">
+      <div class="meta-card">
+        <div class="meta-label">Backend & Database</div>
+        <div class="meta-value">Supabase (PostgreSQL, Auth, Storage)</div>
+      </div>
+      <div class="meta-card">
+        <div class="meta-label">Total Peran (RBAC)</div>
+        <div class="meta-value">6 Role Akun Login Terpisah</div>
+      </div>
+      <div class="meta-card">
+        <div class="meta-label">Label & Scanner</div>
+        <div class="meta-value">ISO QR Thermal 58mm + Hybrid Scan</div>
+      </div>
+      <div class="meta-card">
+        <div class="meta-label">Repository GitHub</div>
+        <div class="meta-value">sim-inventory-pamungkas-collection</div>
+      </div>
+    </section>
+
+    <section class="section-card" id="flowchart">
+      <div class="section-head">
+        <div class="section-title-wrap">
+          <span class="section-num">1</span>
+          <h2>Flowchart Operasional End-to-End (Revisi ACC Lapangan)</h2>
+        </div>
+        <span class="badge">Tanpa QC Inbound • Tanpa Retur Utuh • Tanpa Afkir</span>
+      </div>
+      <div class="section-body">
+        <p class="section-desc">
+          Alur telah disesuaikan 100% dengan coretan ACC meeting: cacat kain dideteksi di meja cutting, 1 roll selalu habis penuh, sisa kecil ditimbang menjadi Waste/Majun (kg), barang cacat masuk Rework lalu Grade B jika kain habis, ditambah tahap Input Tempat Uap (Seri, Model, Motif) dan Modul Inventory Aksesoris & Sparepart manual.
+        </p>
+        <div class="diagram-box">
+          <div class="mermaid">
+flowchart TD
+    subgraph GUDANG_BAHAN["1. PENERIMAAN & GUDANG BAHAN BAKU (Admin Gudang)"]
+        A1["Kain Datang dari Supplier"] --> A2["Cek Kesesuaian Panjang Yard"]
+        A2 --> A3["Input Kain: Jenis Custom, Motif/Warna, Foto, Roll, Yard/Roll, Harga/Yard"]
+        A3 --> A4["Generate & Cetak QR Unik per Roll (Thermal 58mm + Lakban)"]
+        A4 --> A5["Scan In QR -> Simpan di Rak Gudang Kain"]
+        A5 --> A6["Naik SPK / Seri (SR) -> Scan Out QR per Roll (Habis Penuh)"]
+    end
+
+    subgraph PRODUKSI_WIP["2. PRODUKSI: CUTTING & JAHIT (Admin Produksi)"]
+        A6 --> B1["Gelar & Cutting (Cacat Pabrik Terdeteksi di Meja Gelar)"]
+        B1 --> B2["Hitung Fisik Akurat (Alat Hitung) -> Input Hasil Cutting (Pcs)"]
+        B1 --> B3["Sisa Kain Besar (> 1m): Cadangan Permak"]
+        B1 --> B4["Sisa Kain Kecil / Perca: Timbang & Input Waste / Majun (Kg)"]
+        B2 --> B5["Input Pembagian Garapan Penjahit (Internal / CMT + List Dinamis)"]
+        B5 --> B6["Proses Jahit + QC In-Process"]
+    end
+
+    subgraph QC_UAP["3. QUALITY CONTROL, REWORK & STEAM/UAP (Admin Produksi)"]
+        B6 --> C1["Setor Hasil Jahit ke Meja Final QC"]
+        C1 -->|Lolos Grade A| C2["Input Tempat Uap / Steam (Seri SR, Model, Motif, Qty Pcs)"]
+        C1 -->|Cacat / Perlu Permak| C3["Rework / Permak: Balik ke Penjahit Asal"]
+        C3 -->|Selesai Diperbaiki| C1
+        C3 -->|Kain Cadangan Habis| C4["Masuk Stok Grade B (Obral / Cuci Gudang)"]
+    end
+
+    subgraph GUDANG_JADI["4. GUDANG BARANG JADI / WAREHOUSE (Admin Gudang)"]
+        C2 --> D1["Finishing & Packing Langsung"]
+        D1 --> D2["Generate & Cetak QR Barang Jadi (Hybrid) -> Scan In Gudang Jadi"]
+        D2 --> D3{"Saluran Keluar (Scan Out / Batch Qty + Anti-Double Scan)"}
+        D3 --> D4["Marketplace (Shopee / TikTok / Tokopedia)"]
+        D3 --> D5["Agen / Grosir / WA / Cabang (mis. Sambung)"]
+        D3 --> D6["Host Live / Endorse / KOL"]
+        D4 -->|COD Gagal / Komplain| D7["Retur Masuk -> Cek QC Ulang"]
+        D7 --> C1
+    end
+
+    subgraph INV_ACC["5. INVENTORY AKSESORIS & SPAREPART (Admin Inventory - Manual)"]
+        E1["Pembelian Aksesoris & Sparepart (Tanpa ATK)"] --> E2["Input Manual: Kategori, Item Custom, Qty, Harga Beli"]
+        E2 --> E3["Form Pengeluaran Manual & Stock Opname"]
+    end
+
+    subgraph FINANCE_EXEC["6. VALUASI ASET & HPP (Owner & Admin Finance Only)"]
+        F1["Dashboard Eksekutif & Finance: Valuasi Semua Aset (Rp), Nilai Aset/Pcs, HPP Bahan + Aksesoris"]
+    end
+
+    A3 -.-> F1
+    B4 -.-> F1
+    C4 -.-> F1
+    D2 -.-> F1
+    E2 -.-> F1
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-card" id="usecase">
+      <div class="section-head">
+        <div class="section-title-wrap">
+          <span class="section-num">2</span>
+          <h2>Use Case Diagram (6 Peran Internal)</h2>
+        </div>
+        <span class="badge">Akun Login Terpisah • Zero Sharing</span>
+      </div>
+      <div class="section-body">
+        <p class="section-desc">
+          Pemetaan hak akses tegas per jabatan untuk menjaga akuntabilitas input dan kerahasiaan data finansial perusahaan.
+        </p>
+        <div class="diagram-box">
+          <div class="mermaid">
+flowchart LR
+    subgraph AKTOR["6 Peran Resmi (Akun Login Terpisah)"]
+        OWN["Owner (Pak Salas)"]
+        FIN["Admin Finance"]
+        KOR["Koordinator Produksi (Pak Amin)"]
+        GDG["Admin Gudang (Bahan & Barang Jadi)"]
+        PRD["Admin Produksi (WIP)"]
+        INV["Admin Inventory (Aksesoris & Sparepart)"]
+    end
+
+    subgraph SYS["SIM Inventory Pamungkas Collection v2"]
+        UC1["Login Akun Pribadi"]
+        UC2["Kelola User, Role & Password"]
+        UC3["Dashboard Valuasi Seluruh Aset (Rp) & Nilai Aset/Pcs"]
+        UC4["Laporan HPP Bahan Baku + Aksesoris"]
+        UC5["Monitoring Produksi, Rework, Grade B & Waste (Kg)"]
+        UC6["Input Kain (Foto, Yard/Roll, Harga/Yard) + QR + Scan In/Out"]
+        UC7["Input Timbangan Waste / Majun (Kg)"]
+        UC8["Input Cutting (Pcs), Master Penjahit & Garapan"]
+        UC9["Input QC (Lolos/Rework/Grade B) & Masuk Uap (Seri, Model, Motif)"]
+        UC10["Generate QR Barang Jadi + Scan In/Out Hybrid (Anti-Double Scan)"]
+        UC11["Input Manual Masuk/Keluar & Harga Aksesoris/Sparepart"]
+        UC12["Pantau Stok Kritis Aksesoris & Sparepart"]
+    end
+
+    OWN --> UC1
+    OWN --> UC2
+    OWN --> UC3
+    OWN --> UC4
+    OWN --> UC5
+    OWN --> UC12
+
+    FIN --> UC1
+    FIN --> UC3
+    FIN --> UC4
+    FIN --> UC5
+
+    KOR --> UC1
+    KOR --> UC5
+    KOR --> UC12
+
+    GDG --> UC1
+    GDG --> UC6
+    GDG --> UC7
+    GDG --> UC10
+
+    PRD --> UC1
+    PRD --> UC8
+    PRD --> UC9
+
+    INV --> UC1
+    INV --> UC11
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-card" id="sequence">
+      <div class="section-head">
+        <div class="section-title-wrap">
+          <span class="section-num">3</span>
+          <h2>Sequence Diagram (Urutan Interaksi Lintas Bagian)</h2>
+        </div>
+        <span class="badge">Real-Time Sync • Anti-Double Scan</span>
+      </div>
+      <div class="section-body">
+        <p class="section-desc">
+          Urutan komunikasi antar bagian secara kronologis dari penerimaan kain, produksi, scan barang jadi hingga pembaruan valuasi di layar Owner & Finance.
+        </p>
+        <div class="diagram-box">
+          <div class="mermaid">
+sequenceDiagram
+    autonumber
+    actor GDG as Admin Gudang
+    actor PRD as Admin Produksi
+    actor INV as Admin Inventory
+    participant SYS as SIM Inventory v2 + Supabase DB
+    actor KOR as Koordinator Produksi
+    actor FIN as Admin Finance
+    actor OWN as Owner
+
+    GDG->>SYS: Input Kain (Jenis, Motif, Foto, Yard/Roll, Harga/Yard)
+    SYS-->>GDG: Generate QR Unik per Roll -> Cetak Thermal 58mm
+    GDG->>SYS: Scan In QR Roll Kain ke Rak Gudang
+    GDG->>SYS: Scan Out Roll Kain ke Cutting (1 Roll Habis Penuh)
+    SYS-->>PRD: SPK / Seri Aktif di Produksi
+    PRD->>SYS: Input Hasil Cutting (Pcs) + Waste Majun (Kg)
+    PRD->>SYS: Input Pembagian Garapan Penjahit (Internal / CMT)
+    INV->>SYS: Input Manual Pemakaian Aksesoris (Kancing, Benang, Label, Plastik)
+    PRD->>SYS: Input Hasil Final QC (Lolos / Rework / Grade B)
+    PRD->>SYS: Input Lolos QC ke Tempat Uap (Seri, Model, Motif, Qty)
+    SYS-->>GDG: Barang Selesai Finishing & Packing
+    GDG->>SYS: Generate QR Barang Jadi (Hybrid) & Scan In Warehouse
+    GDG->>SYS: Scan Out Pengiriman (Satuan / Batch Qty)
+    alt Kode QR Sama Ter-Scan 2x
+        SYS-->>GDG: TOLAK + Alert Merah (Anti-Double Scan)
+    end
+    SYS-->>KOR: Update Progres Produksi, Stok Kain, Barang Jadi & Aksesoris
+    SYS-->>FIN: Update Valuasi Semua Aset (Rp), Nilai Aset/Pcs & HPP
+    SYS-->>OWN: Update Dashboard Eksekutif & Manajemen User
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-card" id="architecture">
+      <div class="section-head">
+        <div class="section-title-wrap">
+          <span class="section-num">4</span>
+          <h2>System Architecture Diagram (Supabase + Portabel)</h2>
+        </div>
+        <span class="badge">Vercel Sementara -> Siap Hosting Berbayar</span>
+      </div>
+      <div class="section-body">
+        <p class="section-desc">
+          Frontend SPA portabel dengan lazy-loading per modul dan kompresi foto client-side, terhubung ke Supabase (PostgreSQL + Auth + Storage + Realtime).
+        </p>
+        <div class="diagram-box">
+          <div class="mermaid">
+flowchart TB
+    subgraph CLIENT["Perangkat Tim Pamungkas (Multi-Device)"]
+        DEV1["HP / Tablet Operator (Kamera Scan QR)"]
+        DEV2["PC / Laptop Admin (USB 2D Scanner + Printer Thermal 58mm)"]
+        DEV3["Laptop / HP Owner, Koordinator & Admin Finance"]
+    end
+
+    subgraph APP["Frontend SPA Portabel (React 19 + TypeScript + Vite + Tailwind v4)"]
+        UI1["Auth Gate & RBAC Router (6 Role)"]
+        UI2["Lazy-Loaded Modules (Performa Tinggi)"]
+        UI3["ISO QR Engine + Hybrid Scanner + Client Image Compressor"]
+    end
+
+    subgraph CLOUD["Backend Terpusat (Supabase)"]
+        AUTH["Supabase Auth (JWT Session)"]
+        DB[("PostgreSQL + Row Level Security (RLS) + Unique QR Constraint")]
+        STG["Supabase Storage (Foto Motif Kain Terkompresi)"]
+        RT["Supabase Realtime Sync"]
+    end
+
+    subgraph HOST["CI/CD & Hosting"]
+        GH["GitHub: egifauzi/sim-inventory-pamungkas-collection"]
+        VRC["Vercel Sementara -> Migrasi Hosting Berbayar Perusahaan"]
+    end
+
+    DEV1 --> APP
+    DEV2 --> APP
+    DEV3 --> APP
+    APP --> AUTH
+    APP --> DB
+    APP --> STG
+    APP --> RT
+    GH --> VRC
+    VRC --> APP
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-card" id="erd">
+      <div class="section-head">
+        <div class="section-title-wrap">
+          <span class="section-num">5</span>
+          <h2>Entity Relationship Diagram / ERD (PostgreSQL)</h2>
+        </div>
+        <span class="badge">Roll-Level Tracking • Audit Log Permanen</span>
+      </div>
+      <div class="section-body">
+        <p class="section-desc">
+          Skema relasional yang mendukung panjang yard berbeda di tiap roll, penjahit dinamis, QR unik per unit barang jadi (hybrid), aksesoris/sparepart manual, waste majun, dan valuasi aset.
+        </p>
+        <div class="diagram-box">
+          <div class="mermaid">
+erDiagram
+    PROFILES {
+        uuid id PK
+        string full_name
+        string email UK
+        string role
+        boolean is_active
+    }
+    FABRIC_TYPES {
+        uuid id PK
+        string name UK
+    }
+    FABRIC_MOTIFS {
+        uuid id PK
+        uuid fabric_type_id FK
+        string motif_name
+        string photo_url
+        numeric price_per_yard
+    }
+    FABRIC_ROLLS {
+        uuid id PK
+        uuid motif_id FK
+        string qr_code UK
+        int roll_number
+        numeric yard_length
+        numeric unit_price_per_yard
+        string status
+    }
+    PRODUCTION_SPK {
+        uuid id PK
+        string seri_code UK
+        string model_name
+        uuid motif_id FK
+        numeric total_yards_issued
+        int cut_pcs_actual
+        numeric waste_majun_kg
+        string status
+    }
+    TAILORS {
+        uuid id PK
+        string name
+        string type
+        boolean is_active
+    }
+    SEWING_ASSIGNMENTS {
+        uuid id PK
+        uuid spk_id FK
+        uuid tailor_id FK
+        string work_variant
+        int assigned_pcs
+        int passed_qc_pcs
+        int rework_pcs
+        int grade_b_pcs
+    }
+    STEAM_ENTRIES {
+        uuid id PK
+        uuid spk_id FK
+        string seri_code
+        string model_name
+        string motif_name
+        int qty_pcs
+    }
+    FINISHED_GOODS_BATCHES {
+        uuid id PK
+        uuid spk_id FK
+        string seri_code
+        string model_name
+        string grade
+        int remaining_qty
+        numeric hpp_per_pcs_rp
+    }
+    FINISHED_GOODS_UNITS {
+        uuid id PK
+        uuid batch_id FK
+        string qr_code UK
+        string status
+        string outbound_channel
+    }
+    INVENTORY_ITEMS {
+        uuid id PK
+        string category
+        string name UK
+        string unit
+        numeric current_stock
+        numeric last_buy_price_rp
+    }
+    INVENTORY_TRANSACTIONS {
+        uuid id PK
+        uuid item_id FK
+        string tx_type
+        numeric qty
+        numeric unit_price_rp
+    }
+    WASTE_LOGS {
+        uuid id PK
+        uuid spk_id FK
+        numeric weight_kg
+        string status
+    }
+
+    FABRIC_TYPES ||--o{ FABRIC_MOTIFS : categorizes
+    FABRIC_MOTIFS ||--o{ FABRIC_ROLLS : has_rolls
+    FABRIC_MOTIFS ||--o{ PRODUCTION_SPK : used_in
+    PRODUCTION_SPK ||--o{ SEWING_ASSIGNMENTS : split_to
+    TAILORS ||--o{ SEWING_ASSIGNMENTS : works_on
+    PRODUCTION_SPK ||--o{ STEAM_ENTRIES : enters_steam
+    PRODUCTION_SPK ||--o{ FINISHED_GOODS_BATCHES : produces
+    FINISHED_GOODS_BATCHES ||--o{ FINISHED_GOODS_UNITS : contains_units
+    PRODUCTION_SPK ||--o{ WASTE_LOGS : generates_waste
+    INVENTORY_ITEMS ||--o{ INVENTORY_TRANSACTIONS : tracks_stock
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-card" id="rbac">
+      <div class="section-head">
+        <div class="section-title-wrap">
+          <span class="section-num">6</span>
+          <h2>Matriks Final 6 Role, Jobdesk & Privasi Harga (RBAC)</h2>
+        </div>
+        <span class="badge">Disetujui di Meeting & Catatan IMG_6699</span>
+      </div>
+      <div class="section-body" style="overflow-x: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Role / Pengguna</th>
+              <th>Hak Input (Write)</th>
+              <th>Hak Output (Read / Dashboard)</th>
+              <th>Visibilitas Harga & Valuasi Aset</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Owner</strong><br /><span style="color:var(--muted)">Pak Salas</span></td>
+              <td>Manajemen User saja (tambah/nonaktifkan user, ubah role, reset password).</td>
+              <td>Full Dashboard Eksekutif: stok kain, WIP, barang jadi, aksesoris, valuasi semua aset (Rp), nilai aset/pcs, HPP, waste, rework, audit log.</td>
+              <td><span class="pill-full">Akses Penuh (Rp & HPP)</span></td>
+            </tr>
+            <tr>
+              <td><strong>2. Admin Finance</strong><br /><span style="color:var(--muted)">Keuangan & HPP</span></td>
+              <td>Read-only (tidak bisa tambah/edit user, role, maupun jobdesk).</td>
+              <td>Dashboard Finansial & Aset (mirip Owner): valuasi stok kain, aksesoris, WIP, nilai aset/pcs & barang jadi, HPP bahan + aksesoris, waste (kg).</td>
+              <td><span class="pill-full">Akses Penuh (Rp & HPP)</span></td>
+            </tr>
+            <tr>
+              <td><strong>3. Koordinator Produksi</strong><br /><span style="color:var(--muted)">Pak Amin</span></td>
+              <td>Monitoring / supervisi (tidak input transaksi harian).</td>
+              <td>Stok kain (foto, roll, yard), cutting, distribusi penjahit, QC/rework/Grade B, uap, barang jadi, <strong>+ stok Aksesoris & Sparepart</strong> (pengajuan PO).</td>
+              <td><span class="pill-hidden">Disembunyikan</span></td>
+            </tr>
+            <tr>
+              <td><strong>4. Admin Gudang</strong><br /><span style="color:var(--muted)">Bahan Baku & Barang Jadi</span></td>
+              <td>Input kain masuk (foto, yard/roll, harga/yard), generate QR, Scan In/Out kain, timbang Waste (kg), generate QR & Scan In/Out Barang Jadi (Hybrid).</td>
+              <td>Daftar stok & mutasi Gudang Kain dan Gudang Barang Jadi + alert Anti-Double Scan.</td>
+              <td><span class="pill-unit">Harga Satuan Input Saja</span></td>
+            </tr>
+            <tr>
+              <td><strong>5. Admin Produksi</strong><br /><span style="color:var(--muted)">Lantai Produksi WIP</span></td>
+              <td>Input hasil cutting akurat (pcs), kelola master penjahit & pembagian garapan, input QC (Lolos/Rework/Grade B), input masuk Tempat Uap (Seri, Model, Motif).</td>
+              <td>SPK berjalan, konversi cutting, garapan per penjahit, antrean rework, daftar masuk Uap.</td>
+              <td><span class="pill-hidden">Disembunyikan</span></td>
+            </tr>
+            <tr>
+              <td><strong>6. Admin Inventory</strong><br /><span style="color:var(--muted)">Aksesoris & Sparepart</span></td>
+              <td>Input manual stok masuk & harga beli, form pengeluaran manual, tambah item custom, Stock Opname (9 aksesoris + 2 sparepart default, tanpa ATK).</td>
+              <td>Stok & mutasi Aksesoris (Benang jahit/obras, Kancing, Resleting, Plastik, Hangtag, Label, Size label, Karet) & Sparepart (Minyak/grease, Jarum).</td>
+              <td><span class="pill-unit">Harga Satuan Input Saja</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section-card" id="valuasi">
+      <div class="section-head">
+        <div class="section-title-wrap">
+          <span class="section-num">7</span>
+          <h2>Rumus Valuasi Aset Perusahaan & HPP (Owner & Finance Only)</h2>
+        </div>
+        <span class="badge">Perhitungan Otomatis Real-Time</span>
+      </div>
+      <div class="section-body">
+        <div class="formula-grid">
+          <div class="formula-item">
+            <strong>1. Valuasi Aset Stok Kain Gudang</strong>
+            <code>SUM(Yard Tersisa per Roll × Harga Beli per Yard)</code>
+          </div>
+          <div class="formula-item">
+            <strong>2. Valuasi Aset Aksesoris & Sparepart</strong>
+            <code>SUM(Stok Tersedia Item × Harga Beli Terakhir)</code>
+          </div>
+          <div class="formula-item">
+            <strong>3. Valuasi Aset WIP (Lantai Produksi)</strong>
+            <code>SUM(Yard Keluar SPK Aktif × Harga/Yard + Aksesoris Terpakai)</code>
+          </div>
+          <div class="formula-item">
+            <strong>4. HPP Bahan & Nilai Aset per Pcs Produk</strong>
+            <code>(Total Biaya Kain SPK + Biaya Aksesoris SPK) / Total Pcs SPK</code>
+          </div>
+          <div class="formula-item">
+            <strong>5. Valuasi Aset Barang Jadi (Warehouse)</strong>
+            <code>SUM(Stok Ready Grade A & B × HPP per Pcs)</code>
+          </div>
+          <div class="formula-item">
+            <strong>6. Total Nilai Aset Perusahaan (Inventory & Produksi)</strong>
+            <code>Aset Kain + Aset Aksesoris/Sparepart + Aset WIP + Aset Barang Jadi</code>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#eef5f4',
+        primaryTextColor: '#16181a',
+        primaryBorderColor: '#0f3d3e',
+        lineColor: '#475569',
+        secondaryColor: '#f8f7f3',
+        tertiaryColor: '#ffffff',
+        fontFamily: 'Inter, sans-serif',
+        fontSize: '13px'
+      },
+      flowchart: { curve: 'basis', htmlLabels: false },
+      securityLevel: 'loose'
+    });
+  </script>
+</body>
+</html>
