@@ -3,18 +3,14 @@ import {
   Plus,
   QrCode,
   Upload,
-  Scale,
-  CheckCircle2,
   ScanLine,
   ArrowUpRight,
-  PackageCheck,
 } from 'lucide-react';
 import type {
   FabricMotif,
   FabricRoll,
   RoleId,
   ThermalQrItem,
-  WasteLog,
 } from '../types/inventory';
 import { ROLE_CONFIG, formatDateShort, formatNum, formatRp } from '../utils/formatters';
 import { compressMotifImage } from '../utils/imageCompressor';
@@ -39,12 +35,9 @@ interface TabGudangKainProps {
   fabricTypes: string[];
   motifs: FabricMotif[];
   rolls: FabricRoll[];
-  wasteLogs: WasteLog[];
   onReceiveFabricRolls: (payload: InboundFabricRollPayload) => void;
   onOpenPrintModal: (payload: LabelModalPayload) => void;
   onOpenScanner: (mode: ScanOperationMode) => void;
-  onAddManualWaste: (seriCode: string, weightKg: number, note: string) => void;
-  onMarkWasteSold: (wasteId: string, buyerNote: string, soldAmountRp: number) => void;
 }
 
 export const TabGudangKain: React.FC<TabGudangKainProps> = ({
@@ -52,14 +45,11 @@ export const TabGudangKain: React.FC<TabGudangKainProps> = ({
   fabricTypes,
   motifs,
   rolls,
-  wasteLogs,
   onReceiveFabricRolls,
   onOpenPrintModal,
   onOpenScanner,
-  onAddManualWaste,
-  onMarkWasteSold,
 }) => {
-  const canWrite = role === 'admin_gudang' || role === 'owner';
+  const canWrite = role === 'admin_gudang';
   const canViewFinancials = ROLE_CONFIG[role].canViewFinancials;
 
   // State Form Inbound Kain per Roll
@@ -75,14 +65,6 @@ export const TabGudangKain: React.FC<TabGudangKainProps> = ({
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string>('');
   const [photoInfoText, setPhotoInfoText] = useState<string>('Belum ada foto dipilih');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-
-  // State Waste / Majun
-  const [wasteSeri, setWasteSeri] = useState('SR-62');
-  const [wasteKg, setWasteKg] = useState('3.5');
-  const [wasteNote, setWasteNote] = useState('Karung Sisa Perca Cutting');
-  const [sellTargetId, setSellTargetId] = useState<string | null>(null);
-  const [sellBuyer, setSellBuyer] = useState('Amang Pengepul Sabtu');
-  const [sellAmount, setSellAmount] = useState('20000');
 
   const motifSummaryList = useMemo(() => {
     const rollsByMotif = new Map<string, FabricRoll[]>();
@@ -211,27 +193,19 @@ export const TabGudangKain: React.FC<TabGudangKainProps> = ({
     });
   };
 
-  const handleSubmitWaste = (e: React.FormEvent) => {
-    e.preventDefault();
-    const w = parseFloat(wasteKg);
-    if (!wasteSeri.trim() || Number.isNaN(w) || w <= 0) return;
-    onAddManualWaste(wasteSeri.trim().toUpperCase(), w, wasteNote.trim());
-    setWasteKg('');
-  };
-
   return (
     <div className="space-y-6">
-      {/* Banner SOP Lapangan Gudang Kain */}
+      {/* Banner Gudang Kain */}
       <div className="rounded-xl border border-[#DEDAD0] bg-white p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#0F3D3E]">
-            Modul 1 • Gudang Bahan Baku Kain & Kontrol Waste
+            Modul 1 • Gudang Bahan Baku Kain
           </span>
-          <h2 className="mt-0.5 text-lg font-bold text-[#16181A]">
-            Penerimaan Kain per Roll (QR Thermal 58mm) & Scan Out SPK
+          <h2 className="mt-0.5 text-lg font-bold text-[#14171A]">
+            Registrasi Roll Kain (QR 58mm) & Scan In / Out
           </h2>
-          <p className="mt-1 text-xs text-[#5A6065]">
-            Tanpa inspeksi cacat di awal (cacat pabrik dicek saat gelar di meja cutting). Setiap roll memiliki panjang yard spesifik dan selalu dihabiskan 1 roll penuh saat Scan Out ke cutting.
+          <p className="mt-0.5 text-xs text-[#5A6065]">
+            Catat yard spesifik per roll; Scan Out memotong 1 roll penuh ke meja cutting.
           </p>
         </div>
 
@@ -248,7 +222,7 @@ export const TabGudangKain: React.FC<TabGudangKainProps> = ({
             <button
               type="button"
               onClick={() => onOpenScanner('KAIN_OUT')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#16181A] bg-[#16181A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#14171A] bg-[#14171A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
             >
               <ArrowUpRight className="h-4 w-4" />
               <span>Scan Out Roll ke Cutting</span>
@@ -257,19 +231,19 @@ export const TabGudangKain: React.FC<TabGudangKainProps> = ({
         ) : null}
       </div>
 
-      {/* Form Input Kain Masuk & Generate QR per Roll (Khusus Admin Gudang / Owner) */}
+      {/* Form Input Kain Masuk & Generate QR per Roll (Khusus Admin Gudang) */}
       {canWrite ? (
         <form
           onSubmit={handleSubmitInbound}
           className="rounded-xl border border-[#DEDAD0] bg-white p-6 space-y-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE7DF] pb-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE7DF] pb-3">
             <div>
-              <h3 className="text-sm font-bold text-[#16181A]">
-                Registrasi Kain Datang & Generate QR Unik per Roll
+              <h3 className="text-sm font-bold text-[#14171A]">
+                Registrasi Kain Masuk & Generate QR Roll
               </h3>
               <p className="text-xs text-[#5A6065]">
-                Input jenis bahan (bisa tambah custom), foto motif, panjang yard masing-masing roll, dan harga beli per yard.
+                Jenis bahan, foto motif, harga beli/yard, dan panjang yard tiap roll.
               </p>
             </div>
           </div>
@@ -591,157 +565,6 @@ export const TabGudangKain: React.FC<TabGudangKainProps> = ({
               </div>
             );
           })}
-        </div>
-      </div>
-
-      {/* Seksi Kontrol Waste / Majun (Kg) untuk Penjualan Hari Sabtu */}
-      <div className="rounded-xl border border-[#DEDAD0] bg-white p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE7DF] pb-3">
-          <div className="flex items-center gap-2">
-            <Scale className="h-4 w-4 text-[#0F3D3E]" />
-            <div>
-              <h3 className="text-sm font-bold text-[#16181A]">
-                Kontrol Timbangan Waste / Kain Perca Majun (Kg)
-              </h3>
-              <p className="text-xs text-[#5A6065]">
-                Digabung semua jenis kain dalam satuan kilogram sebagai data pembanding saat diambil pengepul tiap hari Sabtu.
-              </p>
-            </div>
-          </div>
-          <div className="text-right tabular-nums">
-            <span className="text-xs text-[#5A6065]">Stok Karung Belum Dijual: </span>
-            <strong className="text-sm font-extrabold text-[#16181A]">
-              {formatNum(
-                wasteLogs
-                  .filter((w) => w.status === 'in_sack')
-                  .reduce((s, w) => s + w.weightKg, 0)
-              )}{' '}
-              Kg
-            </strong>
-          </div>
-        </div>
-
-        {canWrite ? (
-          <form onSubmit={handleSubmitWaste} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <input
-              type="text"
-              value={wasteSeri}
-              onChange={(e) => setWasteSeri(e.target.value)}
-              placeholder="Kode Seri (mis. SR-62)"
-              className="rounded-lg border border-[#CFCBC0] bg-[#FAF9F6] px-3 py-2 text-xs font-mono uppercase"
-            />
-            <input
-              type="number"
-              step="0.1"
-              min="0.1"
-              value={wasteKg}
-              onChange={(e) => setWasteKg(e.target.value)}
-              placeholder="Berat Timbangan (Kg)"
-              className="rounded-lg border border-[#CFCBC0] bg-[#FAF9F6] px-3 py-2 text-xs font-mono tabular-nums"
-            />
-            <input
-              type="text"
-              value={wasteNote}
-              onChange={(e) => setWasteNote(e.target.value)}
-              placeholder="Catatan karung"
-              className="rounded-lg border border-[#CFCBC0] bg-[#FAF9F6] px-3 py-2 text-xs"
-            />
-            <button
-              type="submit"
-              className="rounded-lg bg-[#14171A] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
-            >
-              + Catat Karung Majun (Kg)
-            </button>
-          </form>
-        ) : null}
-
-        <div className="overflow-x-auto rounded-lg border border-[#E3E0D7]">
-          <table className="w-full text-left text-xs tabular-nums">
-            <thead className="bg-[#F6F5F1] text-[11px] uppercase text-[#5A6065]">
-              <tr>
-                <th className="px-3.5 py-2.5">Seri SPK</th>
-                <th className="px-3.5 py-2.5">Berat (Kg)</th>
-                <th className="px-3.5 py-2.5">Status</th>
-                <th className="px-3.5 py-2.5">Keterangan / Pembeli Sabtu</th>
-                {canViewFinancials ? <th className="px-3.5 py-2.5">Hasil Jual (Rp)</th> : null}
-                {canWrite ? <th className="px-3.5 py-2.5">Aksi</th> : null}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EAE7DF]">
-              {wasteLogs.map((w) => (
-                <tr key={w.id}>
-                  <td className="px-3.5 py-2.5 font-mono font-bold">{w.seriCode}</td>
-                  <td className="px-3.5 py-2.5 font-bold">{formatNum(w.weightKg)} Kg</td>
-                  <td className="px-3.5 py-2.5">
-                    {w.status === 'sold' ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        <CheckCircle2 className="h-3 w-3" />
-                        Terjual Sabtu
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                        <PackageCheck className="h-3 w-3" />
-                        Di Karung Gudang
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3.5 py-2.5 text-[#4A5056]">{w.buyerNote}</td>
-                  {canViewFinancials ? (
-                    <td className="px-3.5 py-2.5 font-semibold">
-                      {w.status === 'sold' ? formatRp(w.soldAmountRp) : '-'}
-                    </td>
-                  ) : null}
-                  {canWrite ? (
-                    <td className="px-3.5 py-2.5">
-                      {w.status === 'in_sack' ? (
-                        sellTargetId === w.id ? (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={sellBuyer}
-                              onChange={(e) => setSellBuyer(e.target.value)}
-                              className="w-32 rounded border border-[#CFCBC0] px-2 py-1 text-[11px]"
-                            />
-                            <input
-                              type="number"
-                              value={sellAmount}
-                              onChange={(e) => setSellAmount(e.target.value)}
-                              placeholder="Rp"
-                              className="w-24 rounded border border-[#CFCBC0] px-2 py-1 text-[11px] font-mono"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onMarkWasteSold(
-                                  w.id,
-                                  sellBuyer.trim() || 'Pengepul Sabtu',
-                                  parseFloat(sellAmount) || 0
-                                );
-                                setSellTargetId(null);
-                              }}
-                              className="rounded bg-[#0F3D3E] px-2 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                            >
-                              Simpan
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setSellTargetId(w.id)}
-                            className="rounded border border-[#CFCBC0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#16181A] hover:border-[#0F3D3E] cursor-pointer"
-                          >
-                            Catat Terjual
-                          </button>
-                        )
-                      ) : (
-                        <span className="text-[11px] text-[#6C7278]">Selesai</span>
-                      )}
-                    </td>
-                  ) : null}
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </div>
     </div>

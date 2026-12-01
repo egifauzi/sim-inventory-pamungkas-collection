@@ -45,7 +45,7 @@ export const TabInventoryAksesoris: React.FC<TabInventoryAksesorisProps> = ({
   onRecordTransaction,
   onAddCustomItem,
 }) => {
-  const canWrite = role === 'admin_inventory' || role === 'owner';
+  const canWrite = role === 'admin_inventory';
   const canViewFinancials = ROLE_CONFIG[role].canViewFinancials;
 
   const [filterCat, setFilterCat] = useState<'all' | 'aksesoris' | 'sparepart' | 'low'>('all');
@@ -134,17 +134,17 @@ export const TabInventoryAksesoris: React.FC<TabInventoryAksesorisProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header Dashboard Inventory Aksesoris & Sparepart */}
+      {/* Header Inventory Aksesoris & Sparepart */}
       <div className="rounded-xl border border-[#DEDAD0] bg-white p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#0F3D3E]">
-            Workspace Khusus • Admin Inventory (Tanpa Barcode — Input Manual)
+            Modul Inventory • Aksesoris & Sparepart (Input Manual)
           </span>
-          <h2 className="mt-0.5 text-lg font-bold text-[#16181A]">
-            Inventory Aksesoris Produksi (Fast-Moving) & Sparepart Mesin (Slow-Moving)
+          <h2 className="mt-0.5 text-lg font-bold text-[#14171A]">
+            Stok Aksesoris Produksi & Sparepart Mesin
           </h2>
-          <p className="mt-1 text-xs text-[#5A6065]">
-            Mencakup 9 aksesoris utama (benang jahit, benang obras, kancing pcs, resleting, plastik, hangtag, label, size label, karet) & sparepart mesin (minyak/grease, jarum). ATK kantor dipisahkan ke petty cash Finance.
+          <p className="mt-0.5 text-xs text-[#5A6065]">
+            Input manual tanpa barcode (9 aksesoris utama + sparepart mesin); ATK kantor dikelola di petty cash Finance.
           </p>
         </div>
 
@@ -272,8 +272,8 @@ export const TabInventoryAksesoris: React.FC<TabInventoryAksesorisProps> = ({
         >
           <div className="flex items-center gap-2 border-b border-[#EAE7DF] pb-3">
             <ArrowDownUp className="h-4 w-4 text-[#0F3D3E]" />
-            <h3 className="text-sm font-bold text-[#16181A]">
-              Form Mutasi Manual (Stok Masuk Nota Beli / Form Pengeluaran Produksi / Opname)
+            <h3 className="text-sm font-bold text-[#14171A]">
+              Mutasi Manual — Masuk Nota Beli, Keluar Produksi & Opname
             </h3>
           </div>
 

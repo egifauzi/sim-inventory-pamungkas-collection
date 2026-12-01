@@ -3,13 +3,16 @@
 @layer base {
   :root {
     --bg-canvas: #f6f5f1;
+    --bg-linen: #faf9f5;
     --bg-surface: #ffffff;
     --border-subtle: #e3e0d7;
     --border-strong: #cbc6b9;
-    --text-primary: #16181a;
+    --text-primary: #14171a;
     --text-muted: #5a6065;
     --brand-teal: #0f3d3e;
     --brand-teal-hover: #145254;
+    --brand-gold: #b5895a;
+    --brand-gold-soft: #d4af7a;
   }
 
   body {
@@ -26,6 +29,11 @@
   code, .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
+}
+
+.font-editorial {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  letter-spacing: -0.01em;
 }
 
 .tabular-nums {

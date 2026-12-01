@@ -6,9 +6,12 @@ import type {
   FabricRoll,
   FinishedGoodsBatch,
   FinishedGoodsUnit,
+  GarmentSize,
   InventoryV2State,
   OutboundChannel,
   ProductionSpk,
+  SewingAssignment,
+  SpkStage,
   TabId,
   TailorType,
   ThermalQrItem,
@@ -84,7 +87,7 @@ function loadStateV2(): InventoryV2State {
     const raw = localStorage.getItem(STORAGE_KEY_V2);
     if (!raw) return createInitialSeedStateV2();
     const parsed = JSON.parse(raw) as InventoryV2State;
-    if (!parsed || parsed.schemaVersion !== 2 || !Array.isArray(parsed.rolls)) {
+    if (!parsed || parsed.schemaVersion !== 3 || !Array.isArray(parsed.rolls)) {
       return createInitialSeedStateV2();
     }
     return parsed;
@@ -102,6 +105,77 @@ function loadSavedSession(users: UserAccount[]): UserAccount | null {
   } catch {
     return null;
   }
+}
+
+function sizeToQrTag(sizeLabel?: GarmentSize | string): string {
+  if (!sizeLabel || sizeLabel === 'All Size') return 'AS';
+  return sizeLabel.replace(/[^A-Z0-9]/gi, '').toUpperCase() || 'AS';
+}
+
+function buildUniqueUnitQrCode(
+  existingCodes: Set<string>,
+  prefix: string,
+  startSeq: number
+): string {
+  let seq = Math.max(1, startSeq);
+  let candidate = `${prefix}-${String(seq).padStart(3, '0')}`;
+  while (existingCodes.has(candidate)) {
+    seq += 1;
+    candidate = `${prefix}-${String(seq).padStart(3, '0')}`;
+  }
+  existingCodes.add(candidate);
+  return candidate;
+}
+
+function resolveMotifMeta(
+  motifs: FabricMotif[],
+  spk: ProductionSpk | undefined,
+  motifName: string
+): { motifPhotoUrl?: string; fabricType?: string } {
+  const byId = spk ? motifs.find((m) => m.id === spk.motifId) : undefined;
+  const byName =
+    byId ??
+    motifs.find((m) => m.motifName.toLowerCase() === motifName.trim().toLowerCase());
+  return {
+    motifPhotoUrl: byName?.photoUrl,
+    fabricType: spk?.fabricType || byName?.fabricType,
+  };
+}
+
+function calcSpkUnitHpp(spk: ProductionSpk | undefined, fallbackRp: number): number {
+  if (!spk || spk.cutPcsActual <= 0) return fallbackRp;
+  const raw = (spk.fabricCostTotalRp + spk.accessoriesCostAllocatedRp) / spk.cutPcsActual;
+  return Math.round(raw * 100) / 100;
+}
+
+/**
+ * Recomputes SPK stage dynamically from production FinishedGoodsBatches & SewingAssignments.
+ * - 'completed' ONLY when cutPcsActual > 0 && scannedInTotal >= cutPcsActual && totalRework === 0
+ * - 'partial_warehouse' when scannedInTotal > 0 or any production batch handed over while incomplete
+ */
+function recomputeSpkStage(
+  spk: ProductionSpk,
+  fgBatches: FinishedGoodsBatch[],
+  sewingAssignments: SewingAssignment[]
+): SpkStage {
+  const prodBatches = fgBatches.filter(
+    (b) =>
+      b.sourceType !== 'return_restock' &&
+      (b.spkId === spk.id || (!b.spkId && b.seriCode === spk.seriCode))
+  );
+  const scannedInTotal = prodBatches.reduce((sum, b) => sum + b.scannedInQty, 0);
+  const hasHandedOverBatch = prodBatches.length > 0;
+  const totalRework = sewingAssignments
+    .filter((a) => a.spkId === spk.id)
+    .reduce((sum, a) => sum + a.reworkPcs, 0);
+
+  if (spk.cutPcsActual > 0 && scannedInTotal >= spk.cutPcsActual && totalRework === 0) {
+    return 'completed';
+  }
+  if (scannedInTotal > 0 || hasHandedOverBatch) {
+    return 'partial_warehouse';
+  }
+  return spk.stage;
 }
 
 export function App() {
@@ -163,65 +237,87 @@ export function App() {
     const fresh = createInitialSeedStateV2();
     setState(fresh);
     localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(fresh));
-    notify('Data simulasi SIM Inventory v2.0 dikembalikan ke kondisi awal.');
+    notify('Data simulasi SIM Inventory v3.0 dikembalikan ke kondisi awal.');
   };
 
-  // Daftar kode QR siap uji untuk Scanner Modal
+  // Daftar kode QR siap uji per mode untuk Scanner Modal (termasuk Grade B pending scan-in)
   const quickScanSuggestions = useMemo(() => {
-    const list: { mode: ScanOperationMode; code: string; label: string }[] = [];
+    const kainIn: { mode: ScanOperationMode; code: string; label: string }[] = [];
+    const kainOut: { mode: ScanOperationMode; code: string; label: string }[] = [];
+    const fgIn: { mode: ScanOperationMode; code: string; label: string }[] = [];
+    const fgOut: { mode: ScanOperationMode; code: string; label: string }[] = [];
 
     for (let i = 0; i < state.rolls.length; i += 1) {
       const r = state.rolls[i];
-      if (r.status === 'pending_scan_in') {
-        list.push({
+      if (r.status === 'pending_scan_in' && kainIn.length < 5) {
+        kainIn.push({
           mode: 'KAIN_IN',
           code: r.qrCode,
           label: `Belum Scan In (${r.yardLength} Yd)`,
         });
       } else if (r.status === 'in_stock') {
-        list.push({
-          mode: 'KAIN_IN',
-          code: r.qrCode,
-          label: `Uji Anti-Double Scan In`,
-        });
-        list.push({
+        if (kainOut.length < 5) {
+          kainOut.push({
+            mode: 'KAIN_OUT',
+            code: r.qrCode,
+            label: `Ready di Rak (${r.yardLength} Yd)`,
+          });
+        }
+        if (kainIn.filter((s) => s.label.includes('Anti-Double')).length < 1) {
+          kainIn.push({
+            mode: 'KAIN_IN',
+            code: r.qrCode,
+            label: 'Uji Anti-Double Scan In',
+          });
+        }
+      } else if (kainOut.filter((s) => s.label.includes('Anti-Double')).length < 1) {
+        kainOut.push({
           mode: 'KAIN_OUT',
           code: r.qrCode,
-          label: `Ready di Rak (${r.yardLength} Yd)`,
-        });
-      } else {
-        list.push({
-          mode: 'KAIN_OUT',
-          code: r.qrCode,
-          label: `Uji Anti-Double Scan Out`,
+          label: 'Uji Anti-Double Scan Out',
         });
       }
     }
 
-    for (let i = 0; i < state.fgUnits.length && list.length < 24; i += 1) {
+    for (let i = 0; i < state.fgUnits.length; i += 1) {
       const u = state.fgUnits[i];
-      if (u.status === 'pending_scan_in') {
-        list.push({
+      const gradeTag = u.grade === 'grade_b' ? ' • Grade B' : '';
+      const sizeTag = u.sizeLabel || 'All Size';
+
+      if (u.status === 'pending_scan_in' && fgIn.length < 5) {
+        fgIn.push({
           mode: 'FG_IN',
           code: u.qrCode,
-          label: `${u.seriCode} ${u.modelName} (Belum Scan In)`,
+          label: `${u.seriCode} ${u.modelName} [${sizeTag}${gradeTag}] (Pending)`,
         });
       } else if (u.status === 'in_warehouse') {
-        list.push({
+        if (fgOut.length < 5) {
+          fgOut.push({
+            mode: 'FG_OUT',
+            code: u.qrCode,
+            label: `${u.seriCode} ${u.modelName} [${sizeTag}${gradeTag}] (Ready)`,
+          });
+        }
+        if (fgIn.filter((s) => s.label.includes('Anti-Double')).length < 1) {
+          fgIn.push({
+            mode: 'FG_IN',
+            code: u.qrCode,
+            label: 'Uji Anti-Double Scan In',
+          });
+        }
+      } else if (
+        u.status === 'shipped' &&
+        fgOut.filter((s) => s.label.includes('Anti-Double')).length < 1
+      ) {
+        fgOut.push({
           mode: 'FG_OUT',
           code: u.qrCode,
-          label: `${u.seriCode} ${u.modelName} (Ready)`,
-        });
-      } else if (u.status === 'shipped') {
-        list.push({
-          mode: 'FG_OUT',
-          code: u.qrCode,
-          label: `Uji Anti-Double Scan Kirim`,
+          label: 'Uji Anti-Double Scan Kirim',
         });
       }
     }
 
-    return list;
+    return [...kainIn, ...kainOut, ...fgIn, ...fgOut];
   }, [state.rolls, state.fgUnits]);
 
   if (!currentUser) {
@@ -278,7 +374,7 @@ export function App() {
   };
 
   // ===========================================================================
-  // HANDLER 2: TERMINAL SCAN QR & ANTI-DOUBLE SCAN (O(1) Set Check)
+  // HANDLER 2: TERMINAL SCAN QR & ANTI-DOUBLE SCAN (ADMIN GUDANG ONLY)
   // ===========================================================================
   const handleExecuteScan = (
     mode: ScanOperationMode,
@@ -290,6 +386,15 @@ export function App() {
       outboundDestination?: string;
     }
   ): ScanAttemptResult => {
+    if (currentUser.role !== 'admin_gudang') {
+      return {
+        ok: false,
+        code: qrCode,
+        title: 'Akses Ditolak — Khusus Admin Gudang',
+        detail: 'Role Anda bersifat read-only pada operasional Scan QR gudang harian.',
+      };
+    }
+
     const registrySet = new Set(state.scannedRegistry);
     const registryKey = `${mode}:${qrCode}`;
 
@@ -469,7 +574,7 @@ export function App() {
           ok: false,
           code: qrCode,
           title: 'Kode QR Barang Jadi Tidak Ditemukan',
-          detail: 'Pastikan barang jadi sudah diserahkan dari Tempat Uap / Packing.',
+          detail: 'Pastikan barang jadi sudah diserahkan dari Tempat Uap / QC.',
         };
       }
       if (unit.status !== 'pending_scan_in') {
@@ -482,35 +587,59 @@ export function App() {
         };
       }
 
-      setState((prev) => ({
-        ...prev,
-        fgUnits: prev.fgUnits.map((u) =>
-          u.id === unit.id ? { ...u, status: 'in_warehouse', scannedInAt: now } : u
-        ),
-        fgBatches: prev.fgBatches.map((b) =>
+      setState((prev) => {
+        const nextFgBatches = prev.fgBatches.map((b) =>
           b.id === unit.batchId
             ? { ...b, scannedInQty: b.scannedInQty + 1, remainingQty: b.remainingQty + 1 }
             : b
-        ),
-        scannedRegistry: [...prev.scannedRegistry, registryKey],
-        auditLogs: [
-          createAuditEntry(prev.auditLogs, {
-            actorName: currentUser.fullName,
-            actorRole: currentUser.role,
-            actionCode: 'SCAN_IN_FG',
-            refCode: qrCode,
-            summary: `Scan In Barang Jadi ${unit.seriCode} ${unit.modelName} masuk ke Warehouse.`,
-          }),
-          ...prev.auditLogs,
-        ],
-        lastUpdated: now,
-      }));
+        );
+        const targetBatch = nextFgBatches.find((b) => b.id === unit.batchId);
+        const nextSpks = prev.spks.map((s) => {
+          if (
+            targetBatch &&
+            (s.id === targetBatch.spkId ||
+              (!targetBatch.spkId && s.seriCode === targetBatch.seriCode))
+          ) {
+            return {
+              ...s,
+              stage: recomputeSpkStage(s, nextFgBatches, prev.sewingAssignments),
+              updatedAt: now,
+            };
+          }
+          return s;
+        });
+
+        return {
+          ...prev,
+          spks: nextSpks,
+          fgUnits: prev.fgUnits.map((u) =>
+            u.id === unit.id ? { ...u, status: 'in_warehouse', scannedInAt: now } : u
+          ),
+          fgBatches: nextFgBatches,
+          scannedRegistry: [...prev.scannedRegistry, registryKey],
+          auditLogs: [
+            createAuditEntry(prev.auditLogs, {
+              actorName: currentUser.fullName,
+              actorRole: currentUser.role,
+              actionCode: 'SCAN_IN_FG',
+              refCode: qrCode,
+              summary: `Scan In Barang Jadi ${unit.seriCode} ${unit.modelName} (${
+                unit.grade === 'grade_a' ? 'Grade A' : 'Grade B'
+              } • ${unit.sizeLabel || 'All Size'}) masuk ke Warehouse.`,
+            }),
+            ...prev.auditLogs,
+          ],
+          lastUpdated: now,
+        };
+      });
 
       return {
         ok: true,
         code: qrCode,
         title: 'Scan In Barang Jadi Berhasil',
-        detail: `${unit.seriCode} ${unit.modelName} (${unit.motifName}) masuk stok siap kirim di Warehouse.`,
+        detail: `${unit.seriCode} ${unit.modelName} (${unit.motifName} • ${
+          unit.sizeLabel || 'All Size'
+        }) masuk stok siap kirim di Warehouse.`,
       };
     }
 
@@ -600,9 +729,10 @@ export function App() {
   };
 
   // ===========================================================================
-  // HANDLER 3: GUDANG BAHAN BAKU KAIN & WASTE MAJUN
+  // HANDLER 3: GUDANG BAHAN BAKU KAIN (ADMIN GUDANG ONLY)
   // ===========================================================================
   const handleReceiveFabricRolls = (payload: InboundFabricRollPayload) => {
+    if (currentUser.role !== 'admin_gudang') return;
     const now = new Date().toISOString();
     const motifSeq = state.motifs.length + 1;
     const motifId = `mtf-${Date.now()}`;
@@ -676,7 +806,11 @@ export function App() {
     notify(`${newRolls.length} Label QR Roll unik berhasil dibuat. Silakan cetak & Scan In ke rak.`);
   };
 
+  // ===========================================================================
+  // HANDLER 4: PRODUKSI WIP & PIC WASTE/MAJUN (ADMIN PRODUKSI ONLY)
+  // ===========================================================================
   const handleAddManualWaste = (seriCode: string, weightKg: number, note: string) => {
+    if (currentUser.role !== 'admin_produksi') return;
     const now = new Date().toISOString();
     setState((prev) => ({
       ...prev,
@@ -708,6 +842,7 @@ export function App() {
   };
 
   const handleMarkWasteSold = (wasteId: string, buyerNote: string, soldAmountRp: number) => {
+    if (currentUser.role !== 'admin_produksi') return;
     const now = new Date().toISOString();
     setState((prev) => ({
       ...prev,
@@ -716,51 +851,92 @@ export function App() {
           ? { ...w, status: 'sold', buyerNote, soldAmountRp, soldAt: now }
           : w
       ),
+      auditLogs: [
+        createAuditEntry(prev.auditLogs, {
+          actorName: currentUser.fullName,
+          actorRole: currentUser.role,
+          actionCode: 'JUAL_WASTE',
+          refCode: wasteId,
+          summary: `Konfirmasi penjualan karung majun Sabtu ke ${buyerNote}.`,
+        }),
+        ...prev.auditLogs,
+      ],
       lastUpdated: now,
     }));
     notify('Penjualan karung majun hari Sabtu berhasil dikonfirmasi.');
   };
 
-  // ===========================================================================
-  // HANDLER 4: PRODUKSI WIP (CUTTING, PENJAHIT DINAMIS, QC, REWORK & UAP)
-  // ===========================================================================
   const handleSubmitCutting = (payload: SubmitCuttingRealizationPayload) => {
+    if (currentUser.role !== 'admin_produksi') return;
     const now = new Date().toISOString();
     setState((prev) => {
       const targetSpk = prev.spks.find((s) => s.id === payload.spkId);
       if (!targetSpk) return prev;
 
-      const nextWasteLogs =
-        payload.wasteMajunKg > 0
-          ? [
-              {
-                id: `wst-${Date.now()}`,
-                spkId: targetSpk.id,
-                seriCode: targetSpk.seriCode,
-                weightKg: payload.wasteMajunKg,
-                status: 'in_sack' as const,
-                buyerNote: `Sisa cutting ${targetSpk.seriCode} ${targetSpk.modelName}`,
-                soldAmountRp: 0,
-                recordedAt: now,
-              },
-              ...prev.wasteLogs,
-            ]
-          : prev.wasteLogs;
+      // UPSERT wasteLogs untuk spkId ini bila ada log unsold ('in_sack') agar tidak duplikat
+      let nextWasteLogs = prev.wasteLogs;
+      if (payload.wasteMajunKg > 0) {
+        const existingUnsoldIdx = prev.wasteLogs.findIndex(
+          (w) => w.spkId === targetSpk.id && w.status === 'in_sack'
+        );
+        if (existingUnsoldIdx >= 0) {
+          nextWasteLogs = prev.wasteLogs.map((w, idx) =>
+            idx === existingUnsoldIdx
+              ? {
+                  ...w,
+                  weightKg: payload.wasteMajunKg,
+                  buyerNote: `Sisa cutting ${targetSpk.seriCode} ${targetSpk.modelName}`,
+                  recordedAt: now,
+                }
+              : w
+          );
+        } else {
+          nextWasteLogs = [
+            {
+              id: `wst-${Date.now()}`,
+              spkId: targetSpk.id,
+              seriCode: targetSpk.seriCode,
+              weightKg: payload.wasteMajunKg,
+              status: 'in_sack' as const,
+              buyerNote: `Sisa cutting ${targetSpk.seriCode} ${targetSpk.modelName}`,
+              soldAmountRp: 0,
+              recordedAt: now,
+            },
+            ...prev.wasteLogs,
+          ];
+        }
+      }
+
+      const updatedBaseSpk: ProductionSpk = {
+        ...targetSpk,
+        cutPcsActual: payload.cutPcsActual,
+        sizeBreakdown: payload.sizeBreakdown ?? targetSpk.sizeBreakdown,
+        productPhotoUrl: payload.productPhotoUrl ?? targetSpk.productPhotoUrl,
+        wasteMajunKg: payload.wasteMajunKg,
+        fabricDefectNote: payload.fabricDefectNote,
+        remnantLargeNote: payload.remnantLargeNote,
+        stage: targetSpk.stage === 'cutting' ? 'sewing' : targetSpk.stage,
+        updatedAt: now,
+      };
+      const resolvedStage = recomputeSpkStage(
+        updatedBaseSpk,
+        prev.fgBatches,
+        prev.sewingAssignments
+      );
+      const finalSpk: ProductionSpk = { ...updatedBaseSpk, stage: resolvedStage };
+      const recalculatedHpp = calcSpkUnitHpp(finalSpk, 55000);
 
       return {
         ...prev,
-        spks: prev.spks.map((s) =>
-          s.id === targetSpk.id
+        spks: prev.spks.map((s) => (s.id === targetSpk.id ? finalSpk : s)),
+        fgBatches: prev.fgBatches.map((b) =>
+          b.spkId === targetSpk.id
             ? {
-                ...s,
-                cutPcsActual: payload.cutPcsActual,
-                wasteMajunKg: payload.wasteMajunKg,
-                fabricDefectNote: payload.fabricDefectNote,
-                remnantLargeNote: payload.remnantLargeNote,
-                stage: 'sewing',
-                updatedAt: now,
+                ...b,
+                hppPerPcsRp: recalculatedHpp,
+                productPhotoUrl: finalSpk.productPhotoUrl ?? b.productPhotoUrl,
               }
-            : s
+            : b
         ),
         wasteLogs: nextWasteLogs,
         auditLogs: [
@@ -782,6 +958,7 @@ export function App() {
   };
 
   const handleAddTailor = (name: string, type: TailorType, specialtyNote: string) => {
+    if (currentUser.role !== 'admin_produksi') return;
     const now = new Date().toISOString();
     setState((prev) => ({
       ...prev,
@@ -802,6 +979,7 @@ export function App() {
   };
 
   const handleRemoveTailor = (tailorId: string) => {
+    if (currentUser.role !== 'admin_produksi') return;
     setState((prev) => ({
       ...prev,
       tailors: prev.tailors.map((t) =>
@@ -813,6 +991,7 @@ export function App() {
   };
 
   const handleAddSewingAssignment = (payload: AddSewingAssignmentPayload) => {
+    if (currentUser.role !== 'admin_produksi') return;
     const now = new Date().toISOString();
     setState((prev) => {
       const spk = prev.spks.find((s) => s.id === payload.spkId);
@@ -831,6 +1010,7 @@ export function App() {
             tailorName: tailor.name,
             tailorType: tailor.type,
             workVariant: payload.workVariant,
+            sizeLabel: payload.sizeLabel,
             assignedPcs: payload.assignedPcs,
             inProcessQcNote: payload.inProcessQcNote,
             passedQcPcs: 0,
@@ -847,7 +1027,7 @@ export function App() {
             actorRole: currentUser.role,
             actionCode: 'BAGI_GARAPAN',
             refCode: spk.seriCode,
-            summary: `Distribusi ${payload.assignedPcs} Pcs (${payload.workVariant}) ke ${tailor.name}.`,
+            summary: `Distribusi ${payload.assignedPcs} Pcs (${payload.workVariant} • ${payload.sizeLabel}) ke ${tailor.name}.`,
           }),
           ...prev.auditLogs,
         ],
@@ -857,6 +1037,10 @@ export function App() {
     notify('Pembagian garapan penjahit berhasil dicatat.');
   };
 
+  /**
+   * Membuat batch & unit Grade B dalam status 'pending_scan_in' (scannedInQty: 0, remainingQty: 0)
+   * tanpa pre-insert FG_IN di scannedRegistry agar wajib melalui Hybrid QR Scan-In Admin Gudang.
+   */
   const appendGradeBToWarehouse = (
     prev: InventoryV2State,
     spk: ProductionSpk | undefined,
@@ -864,73 +1048,83 @@ export function App() {
     modelName: string,
     motifName: string,
     gradeBQty: number,
-    now: string
-  ): { fgBatches: FinishedGoodsBatch[]; fgUnits: FinishedGoodsUnit[]; scannedRegistry: string[] } => {
+    now: string,
+    sizeLabel: GarmentSize = 'All Size',
+    sourceType: 'production' | 'return_restock' = 'production'
+  ): { fgBatches: FinishedGoodsBatch[]; fgUnits: FinishedGoodsUnit[] } => {
     if (gradeBQty <= 0) {
       return {
         fgBatches: prev.fgBatches,
         fgUnits: prev.fgUnits,
-        scannedRegistry: prev.scannedRegistry,
       };
     }
 
-    const hpp =
-      spk && spk.cutPcsActual > 0
-        ? Math.round((spk.fabricCostTotalRp + spk.accessoriesCostAllocatedRp) / spk.cutPcsActual)
-        : 48000;
+    const existingBatchMatch = prev.fgBatches.find((b) => b.seriCode === seriCode);
+    const hpp = calcSpkUnitHpp(spk, existingBatchMatch?.hppPerPcsRp ?? 48000);
+    const { motifPhotoUrl, fabricType } = resolveMotifMeta(prev.motifs, spk, motifName);
+    const cleanSeri = seriCode.replace(/[^A-Z0-9]/g, '');
+    const modelCode = modelName.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase().padEnd(3, 'X');
+    const sizeTag = sizeToQrTag(sizeLabel);
 
-    const batchId = `fgb-grdb-${Date.now()}`;
+    const batchId = `fgb-grdb-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const newBatch: FinishedGoodsBatch = {
       id: batchId,
       spkId: spk?.id,
-      batchCode: `BATCH-${seriCode}-GRDB-${prev.fgBatches.length + 1}`,
+      batchCode: `BATCH-${cleanSeri}-${modelCode}-${sizeTag}-GRDB-${prev.fgBatches.length + 1}`,
       seriCode,
       modelName,
       motifName,
-      sizeLabel: 'All Size',
+      sizeLabel,
+      productPhotoUrl: spk?.productPhotoUrl ?? existingBatchMatch?.productPhotoUrl,
+      motifPhotoUrl: motifPhotoUrl ?? existingBatchMatch?.motifPhotoUrl,
+      fabricType: fabricType ?? existingBatchMatch?.fabricType,
+      sourceType,
       grade: 'grade_b',
       initialQty: gradeBQty,
-      scannedInQty: gradeBQty,
-      remainingQty: gradeBQty,
+      scannedInQty: 0,
+      remainingQty: 0,
       hppPerPcsRp: hpp,
       rackLocation: 'WH-OBRAL-B1',
       createdAt: now,
     };
 
+    const existingCodes = new Set(prev.fgUnits.map((u) => u.qrCode));
+    const qrPrefix =
+      sourceType === 'return_restock'
+        ? `FG-${cleanSeri}-${modelCode}-RETGB-${sizeTag}`
+        : `FG-${cleanSeri}-${modelCode}-GB-${sizeTag}`;
+
     const newUnits: FinishedGoodsUnit[] = [];
-    const extraReg: string[] = [];
     for (let i = 1; i <= gradeBQty; i += 1) {
-      const code = `FG-${seriCode.replace(/[^A-Z0-9]/g, '')}-GB${Date.now().toString().slice(-3)}-${String(
-        i
-      ).padStart(2, '0')}`;
+      const code = buildUniqueUnitQrCode(existingCodes, qrPrefix, i);
       newUnits.push({
-        id: `${batchId}-u-${i}`,
+        id: `${batchId}-u-${String(i).padStart(3, '0')}`,
         batchId,
         qrCode: code,
         unitSeq: i,
         seriCode,
         modelName,
         motifName,
+        sizeLabel,
         grade: 'grade_b',
-        status: 'in_warehouse',
-        scannedInAt: now,
+        status: 'pending_scan_in',
       });
-      extraReg.push(`FG_IN:${code}`);
     }
 
     return {
       fgBatches: [newBatch, ...prev.fgBatches],
       fgUnits: [...newUnits, ...prev.fgUnits],
-      scannedRegistry: [...prev.scannedRegistry, ...extraReg],
     };
   };
 
   const handleSubmitFinalQc = (payload: SubmitFinalQcPayload) => {
+    if (currentUser.role !== 'admin_produksi') return;
     const now = new Date().toISOString();
     setState((prev) => {
       const asg = prev.sewingAssignments.find((a) => a.id === payload.assignmentId);
       if (!asg) return prev;
       const spk = prev.spks.find((s) => s.id === asg.spkId);
+      const effectiveSize: GarmentSize = payload.sizeLabel || asg.sizeLabel || 'All Size';
 
       const gbResult = appendGradeBToWarehouse(
         prev,
@@ -939,34 +1133,54 @@ export function App() {
         asg.modelName,
         spk?.motifName || asg.workVariant,
         payload.gradeBQty,
-        now
+        now,
+        effectiveSize,
+        'production'
       );
+
+      const nextSewingAssignments = prev.sewingAssignments.map((a) =>
+        a.id === asg.id
+          ? {
+              ...a,
+              passedQcPcs: a.passedQcPcs + payload.passedQty,
+              reworkPcs: a.reworkPcs + payload.reworkQty,
+              gradeBPcs: a.gradeBPcs + payload.gradeBQty,
+              status:
+                a.reworkPcs + payload.reworkQty > 0
+                  ? ('rework_pending' as const)
+                  : ('qc_completed' as const),
+              updatedAt: now,
+            }
+          : a
+      );
+
+      const nextSpks = prev.spks.map((s) => {
+        if (s.id !== asg.spkId) return s;
+        const baseStage: SpkStage = s.stage === 'sewing' ? 'qc' : s.stage;
+        return {
+          ...s,
+          stage: recomputeSpkStage(
+            { ...s, stage: baseStage },
+            gbResult.fgBatches,
+            nextSewingAssignments
+          ),
+          updatedAt: now,
+        };
+      });
 
       return {
         ...prev,
-        sewingAssignments: prev.sewingAssignments.map((a) =>
-          a.id === asg.id
-            ? {
-                ...a,
-                passedQcPcs: a.passedQcPcs + payload.passedQty,
-                reworkPcs: a.reworkPcs + payload.reworkQty,
-                gradeBPcs: a.gradeBPcs + payload.gradeBQty,
-                status:
-                  a.reworkPcs + payload.reworkQty > 0 ? 'rework_pending' : 'qc_completed',
-                updatedAt: now,
-              }
-            : a
-        ),
+        spks: nextSpks,
+        sewingAssignments: nextSewingAssignments,
         fgBatches: gbResult.fgBatches,
         fgUnits: gbResult.fgUnits,
-        scannedRegistry: gbResult.scannedRegistry,
         auditLogs: [
           createAuditEntry(prev.auditLogs, {
             actorName: currentUser.fullName,
             actorRole: currentUser.role,
             actionCode: 'FINAL_QC',
             refCode: asg.seriCode,
-            summary: `Hasil QC ${asg.tailorName}: Lolos ${payload.passedQty} Pcs, Permak ${payload.reworkQty} Pcs, Grade B ${payload.gradeBQty} Pcs.`,
+            summary: `Hasil QC ${asg.tailorName}: Lolos ${payload.passedQty} Pcs, Permak ${payload.reworkQty} Pcs, Grade B ${payload.gradeBQty} Pcs (${effectiveSize} — menunggu Scan-In gudang).`,
           }),
           ...prev.auditLogs,
         ],
@@ -977,11 +1191,13 @@ export function App() {
   };
 
   const handleResolveRework = (payload: ResolveReworkPayload) => {
+    if (currentUser.role !== 'admin_produksi') return;
     const now = new Date().toISOString();
     setState((prev) => {
       const asg = prev.sewingAssignments.find((a) => a.id === payload.assignmentId);
       if (!asg) return prev;
       const spk = prev.spks.find((s) => s.id === asg.spkId);
+      const effectiveSize: GarmentSize = asg.sizeLabel || 'All Size';
 
       const gbResult = appendGradeBToWarehouse(
         prev,
@@ -990,33 +1206,47 @@ export function App() {
         asg.modelName,
         spk?.motifName || asg.workVariant,
         payload.gradeBQty,
-        now
+        now,
+        effectiveSize,
+        'production'
+      );
+
+      const nextSewingAssignments = prev.sewingAssignments.map((a) =>
+        a.id === asg.id
+          ? {
+              ...a,
+              passedQcPcs: a.passedQcPcs + payload.passedQty,
+              gradeBPcs: a.gradeBPcs + payload.gradeBQty,
+              reworkPcs: 0,
+              status: 'qc_completed' as const,
+              updatedAt: now,
+            }
+          : a
+      );
+
+      const nextSpks = prev.spks.map((s) =>
+        s.id === asg.spkId
+          ? {
+              ...s,
+              stage: recomputeSpkStage(s, gbResult.fgBatches, nextSewingAssignments),
+              updatedAt: now,
+            }
+          : s
       );
 
       return {
         ...prev,
-        sewingAssignments: prev.sewingAssignments.map((a) =>
-          a.id === asg.id
-            ? {
-                ...a,
-                passedQcPcs: a.passedQcPcs + payload.passedQty,
-                gradeBPcs: a.gradeBPcs + payload.gradeBQty,
-                reworkPcs: 0,
-                status: 'qc_completed',
-                updatedAt: now,
-              }
-            : a
-        ),
+        spks: nextSpks,
+        sewingAssignments: nextSewingAssignments,
         fgBatches: gbResult.fgBatches,
         fgUnits: gbResult.fgUnits,
-        scannedRegistry: gbResult.scannedRegistry,
         auditLogs: [
           createAuditEntry(prev.auditLogs, {
             actorName: currentUser.fullName,
             actorRole: currentUser.role,
             actionCode: 'SELESAI_PERMAK',
             refCode: asg.seriCode,
-            summary: `Penyelesaian permak ${asg.tailorName}: Lolos ${payload.passedQty} Pcs, dialihkan ke Grade B ${payload.gradeBQty} Pcs.`,
+            summary: `Penyelesaian permak ${asg.tailorName}: Lolos ${payload.passedQty} Pcs, dialihkan ke Grade B ${payload.gradeBQty} Pcs (${effectiveSize}).`,
           }),
           ...prev.auditLogs,
         ],
@@ -1027,66 +1257,83 @@ export function App() {
   };
 
   const handleSubmitSteamEntry = (payload: SubmitSteamPayload) => {
+    if (currentUser.role !== 'admin_produksi') return;
     const now = new Date().toISOString();
-    setState((prev) => ({
-      ...prev,
-      spks: prev.spks.map((s) =>
-        s.id === payload.spkId ? { ...s, stage: 'steam', updatedAt: now } : s
-      ),
-      steamEntries: [
-        {
-          id: `stm-${Date.now()}`,
-          spkId: payload.spkId,
-          seriCode: payload.seriCode,
-          modelName: payload.modelName,
-          motifName: payload.motifName,
-          qtyPcs: payload.qtyPcs,
-          packedAndHandedOver: false,
-          enteredAt: now,
-        },
-        ...prev.steamEntries,
-      ],
-      auditLogs: [
-        createAuditEntry(prev.auditLogs, {
-          actorName: currentUser.fullName,
-          actorRole: currentUser.role,
-          actionCode: 'MASUK_UAP',
-          refCode: payload.seriCode,
-          summary: `Input Tempat Uap: ${payload.qtyPcs} Pcs ${payload.seriCode} ${payload.modelName} (${payload.motifName}).`,
-        }),
-        ...prev.auditLogs,
-      ],
-      lastUpdated: now,
-    }));
-    notify(`${payload.qtyPcs} Pcs tercatat masuk Tempat Uap (Steam).`);
+    setState((prev) => {
+      const spk = prev.spks.find((s) => s.id === payload.spkId);
+      return {
+        ...prev,
+        spks: prev.spks.map((s) =>
+          s.id === payload.spkId &&
+          s.stage !== 'partial_warehouse' &&
+          s.stage !== 'completed'
+            ? { ...s, stage: 'steam', updatedAt: now }
+            : s
+        ),
+        steamEntries: [
+          {
+            id: `stm-${Date.now()}`,
+            spkId: payload.spkId,
+            seriCode: payload.seriCode,
+            modelName: payload.modelName,
+            motifName: payload.motifName,
+            sizeLabel: payload.sizeLabel,
+            productPhotoUrl: spk?.productPhotoUrl,
+            qtyPcs: payload.qtyPcs,
+            packedAndHandedOver: false,
+            enteredAt: now,
+          },
+          ...prev.steamEntries,
+        ],
+        auditLogs: [
+          createAuditEntry(prev.auditLogs, {
+            actorName: currentUser.fullName,
+            actorRole: currentUser.role,
+            actionCode: 'MASUK_UAP',
+            refCode: payload.seriCode,
+            summary: `Input Tempat Uap: ${payload.qtyPcs} Pcs ${payload.seriCode} ${payload.modelName} (${payload.motifName} • ${payload.sizeLabel}).`,
+          }),
+          ...prev.auditLogs,
+        ],
+        lastUpdated: now,
+      };
+    });
+    notify(`${payload.qtyPcs} Pcs (${payload.sizeLabel}) tercatat masuk Tempat Uap.`);
   };
 
   const handleHandoverSteamToWarehouse = (steamId: string) => {
+    if (currentUser.role !== 'admin_produksi') return;
     const now = new Date().toISOString();
     setState((prev) => {
       const st = prev.steamEntries.find((item) => item.id === steamId);
       if (!st || st.packedAndHandedOver) return prev;
       const spk = prev.spks.find((s) => s.id === st.spkId);
+      const { motifPhotoUrl, fabricType } = resolveMotifMeta(prev.motifs, spk, st.motifName);
 
-      const hpp =
-        spk && spk.cutPcsActual > 0
-          ? Math.round(
-              (spk.fabricCostTotalRp + spk.accessoriesCostAllocatedRp) / spk.cutPcsActual
-            )
-          : 55000;
+      const hpp = calcSpkUnitHpp(spk, 55000);
+      const sizeLabel: GarmentSize = st.sizeLabel || 'All Size';
+      const sizeTag = sizeToQrTag(sizeLabel);
 
       const batchId = `fgb-${Date.now()}`;
       const cleanSeri = st.seriCode.replace(/[^A-Z0-9]/g, '');
-      const modelCode = st.modelName.slice(0, 3).toUpperCase();
+      const modelCode = st.modelName
+        .replace(/[^A-Za-z0-9]/g, '')
+        .slice(0, 3)
+        .toUpperCase()
+        .padEnd(3, 'X');
 
       const newBatch: FinishedGoodsBatch = {
         id: batchId,
         spkId: st.spkId,
-        batchCode: `BATCH-${cleanSeri}-${modelCode}-${prev.fgBatches.length + 1}`,
+        batchCode: `BATCH-${cleanSeri}-${modelCode}-${sizeTag}-${prev.fgBatches.length + 1}`,
         seriCode: st.seriCode,
         modelName: st.modelName,
         motifName: st.motifName,
-        sizeLabel: 'All Size',
+        sizeLabel,
+        productPhotoUrl: st.productPhotoUrl ?? spk?.productPhotoUrl,
+        motifPhotoUrl,
+        fabricType,
+        sourceType: 'production',
         grade: 'grade_a',
         initialQty: st.qtyPcs,
         scannedInQty: 0,
@@ -1096,30 +1343,43 @@ export function App() {
         createdAt: now,
       };
 
+      const existingCodes = new Set(prev.fgUnits.map((u) => u.qrCode));
+      const qrPrefix = `FG-${cleanSeri}-${modelCode}-${sizeTag}`;
       const newUnits: FinishedGoodsUnit[] = [];
       for (let i = 1; i <= st.qtyPcs; i += 1) {
+        const code = buildUniqueUnitQrCode(existingCodes, qrPrefix, i);
         newUnits.push({
-          id: `${batchId}-u-${i}`,
+          id: `${batchId}-u-${String(i).padStart(3, '0')}`,
           batchId,
-          qrCode: `FG-${cleanSeri}-${modelCode}-${String(prev.fgUnits.length + i).padStart(3, '0')}`,
+          qrCode: code,
           unitSeq: i,
           seriCode: st.seriCode,
           modelName: st.modelName,
           motifName: st.motifName,
+          sizeLabel,
           grade: 'grade_a',
           status: 'pending_scan_in',
         });
       }
 
+      const nextFgBatches = [newBatch, ...prev.fgBatches];
+      const nextSpks = prev.spks.map((s) =>
+        s.id === st.spkId
+          ? {
+              ...s,
+              stage: recomputeSpkStage(s, nextFgBatches, prev.sewingAssignments),
+              updatedAt: now,
+            }
+          : s
+      );
+
       return {
         ...prev,
-        spks: prev.spks.map((s) =>
-          s.id === st.spkId ? { ...s, stage: 'completed', updatedAt: now } : s
-        ),
+        spks: nextSpks,
         steamEntries: prev.steamEntries.map((item) =>
           item.id === steamId ? { ...item, packedAndHandedOver: true } : item
         ),
-        fgBatches: [newBatch, ...prev.fgBatches],
+        fgBatches: nextFgBatches,
         fgUnits: [...newUnits, ...prev.fgUnits],
         auditLogs: [
           createAuditEntry(prev.auditLogs, {
@@ -1127,7 +1387,7 @@ export function App() {
             actorRole: currentUser.role,
             actionCode: 'SERAH_TERIMA_FG',
             refCode: st.seriCode,
-            summary: `Selesai Uap & Packing: ${st.qtyPcs} Pcs ${st.seriCode} ${st.modelName} diserahkan ke Gudang Jadi (siap cetak QR & Scan In).`,
+            summary: `Selesai Uap & Packing: ${st.qtyPcs} Pcs ${st.seriCode} ${st.modelName} (${sizeLabel}) diserahkan ke Gudang Jadi (antrean Scan In).`,
           }),
           ...prev.auditLogs,
         ],
@@ -1138,9 +1398,10 @@ export function App() {
   };
 
   // ===========================================================================
-  // HANDLER 5: GUDANG BARANG JADI HYBRID (BATCH SCAN IN, BATCH OUTBOUND & RETUR)
+  // HANDLER 5: GUDANG BARANG JADI HYBRID (ADMIN GUDANG ONLY) & QC RETUR (PRODUKSI)
   // ===========================================================================
   const handleBatchScanInAllPending = (batchId: string) => {
+    if (currentUser.role !== 'admin_gudang') return;
     const now = new Date().toISOString();
     setState((prev) => {
       const pendingUnits = prev.fgUnits.filter(
@@ -1152,22 +1413,39 @@ export function App() {
       const newRegKeys = pendingUnits.map((u) => `FG_IN:${u.qrCode}`);
       const batch = prev.fgBatches.find((b) => b.id === batchId);
 
+      const nextFgBatches = prev.fgBatches.map((b) =>
+        b.id === batchId
+          ? {
+              ...b,
+              scannedInQty: b.scannedInQty + addedCount,
+              remainingQty: b.remainingQty + addedCount,
+            }
+          : b
+      );
+
+      const nextSpks = prev.spks.map((s) => {
+        if (
+          batch &&
+          (s.id === batch.spkId || (!batch.spkId && s.seriCode === batch.seriCode))
+        ) {
+          return {
+            ...s,
+            stage: recomputeSpkStage(s, nextFgBatches, prev.sewingAssignments),
+            updatedAt: now,
+          };
+        }
+        return s;
+      });
+
       return {
         ...prev,
+        spks: nextSpks,
         fgUnits: prev.fgUnits.map((u) =>
           u.batchId === batchId && u.status === 'pending_scan_in'
             ? { ...u, status: 'in_warehouse', scannedInAt: now }
             : u
         ),
-        fgBatches: prev.fgBatches.map((b) =>
-          b.id === batchId
-            ? {
-                ...b,
-                scannedInQty: b.scannedInQty + addedCount,
-                remainingQty: b.remainingQty + addedCount,
-              }
-            : b
-        ),
+        fgBatches: nextFgBatches,
         scannedRegistry: [...prev.scannedRegistry, ...newRegKeys],
         auditLogs: [
           createAuditEntry(prev.auditLogs, {
@@ -1175,7 +1453,9 @@ export function App() {
             actorRole: currentUser.role,
             actionCode: 'BATCH_SCAN_IN_FG',
             refCode: batch?.seriCode || batchId,
-            summary: `Scan In Hybrid sekaligus ${addedCount} Pcs ${batch?.modelName || ''} masuk ke Warehouse.`,
+            summary: `Scan In Hybrid sekaligus ${addedCount} Pcs ${batch?.modelName || ''} (${
+              batch?.grade === 'grade_b' ? 'Grade B' : 'Grade A'
+            } • ${batch?.sizeLabel || 'All Size'}) masuk ke Warehouse.`,
           }),
           ...prev.auditLogs,
         ],
@@ -1186,6 +1466,7 @@ export function App() {
   };
 
   const handleBatchOutbound = (payload: BatchOutboundPayload) => {
+    if (currentUser.role !== 'admin_gudang') return;
     const now = new Date().toISOString();
     const targetBatch = state.fgBatches.find((b) => b.id === payload.batchId);
     if (!targetBatch || payload.qty > targetBatch.remainingQty) {
@@ -1197,6 +1478,7 @@ export function App() {
       const availableUnits = prev.fgUnits
         .filter((u) => u.batchId === payload.batchId && u.status === 'in_warehouse')
         .slice(0, payload.qty);
+      if (availableUnits.length < payload.qty) return prev;
 
       const pickedIds = new Set(availableUnits.map((u) => u.id));
       const pickedQrCodes = availableUnits.map((u) => u.qrCode);
@@ -1246,7 +1528,9 @@ export function App() {
             actorRole: currentUser.role,
             actionCode: 'BATCH_OUT_FG',
             refCode: refNo,
-            summary: `Pengeluaran Batch Hybrid ${payload.qty} Pcs ${targetBatch.seriCode} ${targetBatch.modelName} ke ${payload.channel} (${payload.destination}).`,
+            summary: `Pengeluaran Batch Hybrid ${payload.qty} Pcs ${targetBatch.seriCode} ${targetBatch.modelName} (${
+              targetBatch.grade === 'grade_b' ? 'Grade B' : 'Grade A'
+            } • ${targetBatch.sizeLabel || 'All Size'}) ke ${payload.channel} (${payload.destination}).`,
           }),
           ...prev.auditLogs,
         ],
@@ -1265,6 +1549,7 @@ export function App() {
     qty: number,
     reason: string
   ) => {
+    if (currentUser.role !== 'admin_gudang') return;
     const now = new Date().toISOString();
     setState((prev) => ({
       ...prev,
@@ -1283,6 +1568,16 @@ export function App() {
         },
         ...prev.customerReturns,
       ],
+      auditLogs: [
+        createAuditEntry(prev.auditLogs, {
+          actorName: currentUser.fullName,
+          actorRole: currentUser.role,
+          actionCode: 'REGISTRASI_RETUR',
+          refCode: refOrder,
+          summary: `Registrasi paket retur ${refOrder} (${qty} Pcs ${seriCode} ${modelName}) ke antrean QC ulang.`,
+        }),
+        ...prev.auditLogs,
+      ],
       lastUpdated: now,
     }));
     notify(`Paket retur ${refOrder} masuk antrean pemeriksaan QC ulang.`);
@@ -1293,52 +1588,126 @@ export function App() {
     passedGradeA: number,
     toGradeB: number
   ) => {
+    if (currentUser.role !== 'admin_produksi') return;
     const now = new Date().toISOString();
     setState((prev) => {
       const ret = prev.customerReturns.find((r) => r.id === returnId);
       if (!ret || ret.status === 'selesai_qc') return prev;
 
+      const matchedSpk = prev.spks.find((s) => s.seriCode === ret.seriCode);
+      const matchedBatch = prev.fgBatches.find((b) => b.seriCode === ret.seriCode);
+      const { motifPhotoUrl, fabricType } = resolveMotifMeta(
+        prev.motifs,
+        matchedSpk,
+        ret.motifName
+      );
+      const sizeLabel: GarmentSize = 'All Size';
+      const sizeTag = sizeToQrTag(sizeLabel);
+
       let nextBatches = [...prev.fgBatches];
+      let nextUnits = [...prev.fgUnits];
+
       if (passedGradeA > 0) {
-        const matchIdx = nextBatches.findIndex(
-          (b) => b.seriCode === ret.seriCode && b.grade === 'grade_a'
-        );
-        if (matchIdx >= 0) {
-          nextBatches[matchIdx] = {
-            ...nextBatches[matchIdx],
-            remainingQty: nextBatches[matchIdx].remainingQty + passedGradeA,
-          };
+        const cleanSeri = ret.seriCode.replace(/[^A-Z0-9]/g, '');
+        const modelCode = ret.modelName
+          .replace(/[^A-Za-z0-9]/g, '')
+          .slice(0, 3)
+          .toUpperCase()
+          .padEnd(3, 'X');
+        const batchId = `fgb-ret-a-${Date.now()}`;
+        const hpp = calcSpkUnitHpp(matchedSpk, matchedBatch?.hppPerPcsRp ?? 55000);
+
+        const retGradeABatch: FinishedGoodsBatch = {
+          id: batchId,
+          spkId: matchedSpk?.id,
+          batchCode: `BATCH-${cleanSeri}-${modelCode}-RETA-${nextBatches.length + 1}`,
+          seriCode: ret.seriCode,
+          modelName: ret.modelName,
+          motifName: ret.motifName,
+          sizeLabel,
+          productPhotoUrl: matchedSpk?.productPhotoUrl ?? matchedBatch?.productPhotoUrl,
+          motifPhotoUrl: motifPhotoUrl ?? matchedBatch?.motifPhotoUrl,
+          fabricType: fabricType ?? matchedBatch?.fabricType,
+          sourceType: 'return_restock',
+          grade: 'grade_a',
+          initialQty: passedGradeA,
+          scannedInQty: 0,
+          remainingQty: 0,
+          hppPerPcsRp: hpp,
+          rackLocation: 'WH-JADI-RET',
+          createdAt: now,
+        };
+
+        const existingCodes = new Set(nextUnits.map((u) => u.qrCode));
+        const qrPrefix = `FG-${cleanSeri}-${modelCode}-RET-${sizeTag}`;
+        const retUnits: FinishedGoodsUnit[] = [];
+        for (let i = 1; i <= passedGradeA; i += 1) {
+          const code = buildUniqueUnitQrCode(existingCodes, qrPrefix, i);
+          retUnits.push({
+            id: `${batchId}-u-${String(i).padStart(3, '0')}`,
+            batchId,
+            qrCode: code,
+            unitSeq: i,
+            seriCode: ret.seriCode,
+            modelName: ret.modelName,
+            motifName: ret.motifName,
+            sizeLabel,
+            grade: 'grade_a',
+            status: 'pending_scan_in',
+          });
         }
+
+        nextBatches = [retGradeABatch, ...nextBatches];
+        nextUnits = [...retUnits, ...nextUnits];
       }
 
       const gbRes = appendGradeBToWarehouse(
-        { ...prev, fgBatches: nextBatches },
-        undefined,
+        { ...prev, fgBatches: nextBatches, fgUnits: nextUnits },
+        matchedSpk,
         ret.seriCode,
         ret.modelName,
         ret.motifName,
         toGradeB,
-        now
+        now,
+        sizeLabel,
+        'return_restock'
       );
+
+      const resolutionNote =
+        passedGradeA > 0 && toGradeB > 0
+          ? `${passedGradeA} Grade A & ${toGradeB} Grade B (Antrean Scan-In Gudang)`
+          : passedGradeA > 0
+            ? `${passedGradeA} Pcs Layak Grade A (Antrean Scan-In Gudang)`
+            : `${toGradeB} Pcs Dialihkan ke Grade B (Antrean Scan-In Gudang)`;
 
       return {
         ...prev,
         customerReturns: prev.customerReturns.map((r) =>
-          r.id === returnId ? { ...r, status: 'selesai_qc' } : r
+          r.id === returnId ? { ...r, status: 'selesai_qc', resolutionNote } : r
         ),
         fgBatches: gbRes.fgBatches,
         fgUnits: gbRes.fgUnits,
-        scannedRegistry: gbRes.scannedRegistry,
+        auditLogs: [
+          createAuditEntry(prev.auditLogs, {
+            actorName: currentUser.fullName,
+            actorRole: currentUser.role,
+            actionCode: 'QC_RETUR_SELESAI',
+            refCode: ret.refOrder,
+            summary: `QC ulang retur ${ret.refOrder}: ${resolutionNote}.`,
+          }),
+          ...prev.auditLogs,
+        ],
         lastUpdated: now,
       };
     });
-    notify('QC ulang paket retur selesai & stok diperbarui.');
+    notify('QC ulang paket retur selesai — unit masuk antrean Scan-In Gudang Jadi.');
   };
 
   // ===========================================================================
-  // HANDLER 6: INVENTORY AKSESORIS & SPAREPART (MANUAL)
+  // HANDLER 6: INVENTORY AKSESORIS & SPAREPART (ADMIN INVENTORY ONLY)
   // ===========================================================================
   const handleRecordInventoryTx = (payload: ManualInventoryTxPayload) => {
+    if (currentUser.role !== 'admin_inventory') return;
     const now = new Date().toISOString();
     const targetItem = state.inventoryItems.find((i) => i.id === payload.itemId);
     if (!targetItem) return;
@@ -1364,8 +1733,35 @@ export function App() {
             ? Math.max(0, item.currentStock - payload.qty)
             : payload.qty;
 
-      const allocatedExpense =
-        payload.txType === 'out' ? payload.qty * nextPrice : 0;
+      const allocatedExpense = payload.txType === 'out' ? payload.qty * nextPrice : 0;
+
+      const nextSpks =
+        payload.txType === 'out' && payload.referenceSpkSeri
+          ? prev.spks.map((s) =>
+              s.seriCode === payload.referenceSpkSeri
+                ? {
+                    ...s,
+                    accessoriesCostAllocatedRp:
+                      s.accessoriesCostAllocatedRp + allocatedExpense,
+                    updatedAt: now,
+                  }
+                : s
+            )
+          : prev.spks;
+
+      // Sinkronkan hppPerPcsRp pada fgBatches terkait SPK agar valuasi unit tetap presisi
+      let nextFgBatches = prev.fgBatches;
+      if (payload.txType === 'out' && payload.referenceSpkSeri) {
+        const updatedSpk = nextSpks.find((s) => s.seriCode === payload.referenceSpkSeri);
+        if (updatedSpk && updatedSpk.cutPcsActual > 0) {
+          const syncedUnitHpp = calcSpkUnitHpp(updatedSpk, 0);
+          nextFgBatches = prev.fgBatches.map((b) =>
+            b.spkId === updatedSpk.id || (!b.spkId && b.seriCode === updatedSpk.seriCode)
+              ? { ...b, hppPerPcsRp: syncedUnitHpp }
+              : b
+          );
+        }
+      }
 
       return {
         ...prev,
@@ -1379,18 +1775,8 @@ export function App() {
               }
             : it
         ),
-        spks:
-          payload.txType === 'out' && payload.referenceSpkSeri
-            ? prev.spks.map((s) =>
-                s.seriCode === payload.referenceSpkSeri
-                  ? {
-                      ...s,
-                      accessoriesCostAllocatedRp:
-                        s.accessoriesCostAllocatedRp + allocatedExpense,
-                    }
-                  : s
-              )
-            : prev.spks,
+        spks: nextSpks,
+        fgBatches: nextFgBatches,
         inventoryTransactions: [
           {
             id: `itx-${Date.now()}`,
@@ -1428,6 +1814,7 @@ export function App() {
   };
 
   const handleAddCustomInventoryItem = (payload: AddCustomInventoryItemPayload) => {
+    if (currentUser.role !== 'admin_inventory') return;
     const now = new Date().toISOString();
     setState((prev) => ({
       ...prev,
@@ -1453,13 +1840,14 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F5F1] text-[#16181A] flex flex-col">
+    <div className="min-h-screen bg-[#F6F5F1] text-[#14171A] flex flex-col">
       <TopNavHeader
         currentUser={currentUser}
         activeTab={safeActiveTab}
         lastUpdated={state.lastUpdated}
         onSelectTab={setActiveTab}
         onOpenGlobalScanner={() => {
+          if (currentUser.role !== 'admin_gudang') return;
           setScannerMode('KAIN_IN');
           setScannerOpen(true);
         }}
@@ -1505,15 +1893,13 @@ export function App() {
               fabricTypes={state.fabricTypes}
               motifs={state.motifs}
               rolls={state.rolls}
-              wasteLogs={state.wasteLogs}
               onReceiveFabricRolls={handleReceiveFabricRolls}
               onOpenPrintModal={setLabelModal}
               onOpenScanner={(m) => {
+                if (currentUser.role !== 'admin_gudang') return;
                 setScannerMode(m);
                 setScannerOpen(true);
               }}
-              onAddManualWaste={handleAddManualWaste}
-              onMarkWasteSold={handleMarkWasteSold}
             />
           ) : null}
 
@@ -1523,10 +1909,13 @@ export function App() {
               spks={state.spks}
               tailors={state.tailors}
               sewingAssignments={state.sewingAssignments}
+              wasteLogs={state.wasteLogs}
               onSubmitCutting={handleSubmitCutting}
               onAddTailor={handleAddTailor}
               onRemoveTailor={handleRemoveTailor}
               onAddSewingAssignment={handleAddSewingAssignment}
+              onAddManualWaste={handleAddManualWaste}
+              onMarkWasteSold={handleMarkWasteSold}
             />
           ) : null}
 
@@ -1536,6 +1925,7 @@ export function App() {
               spks={state.spks}
               sewingAssignments={state.sewingAssignments}
               steamEntries={state.steamEntries}
+              fgBatches={state.fgBatches}
               customerReturns={state.customerReturns}
               onSubmitFinalQc={handleSubmitFinalQc}
               onResolveRework={handleResolveRework}
@@ -1553,6 +1943,7 @@ export function App() {
               outboundLogs={state.outboundLogs}
               onOpenPrintModal={setLabelModal}
               onOpenScanner={(m) => {
+                if (currentUser.role !== 'admin_gudang') return;
                 setScannerMode(m);
                 setScannerOpen(true);
               }}

@@ -23,6 +23,12 @@ export type OutboundChannel =
   | 'Cabang Toko (Sambung)'
   | 'Host Live / KOL';
 
+export type GarmentSize = 'All Size' | 'S' | 'M' | 'L' | 'XL';
+
+export const GARMENT_SIZES: GarmentSize[] = ['All Size', 'S', 'M', 'L', 'XL'];
+
+export type TimeGranularity = 'daily' | 'weekly' | 'monthly';
+
 export interface UserAccount {
   id: string;
   fullName: string;
@@ -79,7 +85,13 @@ export interface FabricRoll {
 }
 
 // 2. PRODUKSI WIP: SPK/SERI (SR), CUTTING, WASTE MAJUN, & PENJAHIT DINAMIS
-export type SpkStage = 'cutting' | 'sewing' | 'qc' | 'steam' | 'completed';
+export type SpkStage =
+  | 'cutting'
+  | 'sewing'
+  | 'qc'
+  | 'steam'
+  | 'partial_warehouse'
+  | 'completed';
 
 export interface ProductionSpk {
   id: string;
@@ -88,6 +100,8 @@ export interface ProductionSpk {
   motifId: string;
   motifName: string;
   fabricType: string;
+  productPhotoUrl?: string;
+  sizeBreakdown?: Partial<Record<GarmentSize, number>>;
   rollIds: string[];
   rollsCount: number;
   totalYardsIssued: number;
@@ -122,6 +136,7 @@ export interface SewingAssignment {
   tailorName: string;
   tailorType: TailorType;
   workVariant: string;     // contoh: Polkadot Krem, Polkadot Hitam
+  sizeLabel?: GarmentSize;
   assignedPcs: number;
   inProcessQcNote: string; // Sampling QC In-Process lapangan
   passedQcPcs: number;
@@ -138,6 +153,8 @@ export interface SteamEntry {
   seriCode: string;
   modelName: string;
   motifName: string;
+  sizeLabel?: GarmentSize;
+  productPhotoUrl?: string;
   qtyPcs: number;
   packedAndHandedOver: boolean; // Diserahkan ke Admin Gudang Barang Jadi setelah packing
   enteredAt: string;
@@ -152,6 +169,10 @@ export interface FinishedGoodsBatch {
   modelName: string;
   motifName: string;
   sizeLabel: string;
+  productPhotoUrl?: string;
+  motifPhotoUrl?: string;
+  fabricType?: string;
+  sourceType?: 'production' | 'return_restock';
   grade: 'grade_a' | 'grade_b';
   initialQty: number;
   scannedInQty: number;
@@ -171,6 +192,7 @@ export interface FinishedGoodsUnit {
   seriCode: string;
   modelName: string;
   motifName: string;
+  sizeLabel?: GarmentSize;
   grade: 'grade_a' | 'grade_b';
   status: FgUnitStatus;
   outboundChannel?: OutboundChannel;
@@ -268,7 +290,7 @@ export interface AuditLogEntry {
 }
 
 export interface InventoryV2State {
-  schemaVersion: 2;
+  schemaVersion: 3;
   users: UserAccount[];
   fabricTypes: string[];
   motifs: FabricMotif[];
